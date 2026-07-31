@@ -140,6 +140,72 @@ ComfyUI:
 export HF_HOME=/path/to/huggingface/cache
 ```
 
+## Experimental split-device inference
+
+The pipeline loader supports separate diffusion and text-encoder devices
+without changing existing workflows. Set these environment variables before
+starting ComfyUI:
+
+```bash
+export IDEOGRAM4_DIFFUSION_DEVICE=cuda:0
+export IDEOGRAM4_TEXT_DEVICE=cuda:1
+```
+
+`IDEOGRAM4_DIFFUSION_DEVICE` owns both diffusion transformers, the VAE, sampling
+state, and decode state. `IDEOGRAM4_TEXT_DEVICE` owns Qwen3-VL. Qwen runs once
+per prompt, then compact text-only features move once to the diffusion device
+before denoising. If either variable is unset, it defaults to `cuda`; if only
+the text variable is unset, it inherits the diffusion device, preserving the
+single-device behavior.
+
+AMD ROCm multi-GPU use is experimental. ROCm PyTorch exposes Radeon devices
+through `torch.cuda`, so use `cuda:N` names and check the runtime mapping first:
+
+```bash
+python - <<'PY'
+import torch
+
+print("torch:", torch.__version__)
+print("HIP:", torch.version.hip)
+print("device count:", torch.cuda.device_count())
+for i in range(torch.cuda.device_count()):
+    properties = torch.cuda.get_device_properties(i)
+    print(
+        f"{i}: {torch.cuda.get_device_name(i)} "
+        f"VRAM={properties.total_memory / 1024**3:.2f} GiB"
+    )
+if torch.cuda.device_count() >= 2:
+    print("0 -> 1 peer:", torch.cuda.can_device_access_peer(0, 1))
+    print("1 -> 0 peer:", torch.cuda.can_device_access_peer(1, 0))
+PY
+```
+
+Install the modified core checkout into the same environment as ComfyUI and
+verify its import path:
+
+```bash
+python -m pip uninstall -y ideogram-4
+python -m pip install -e /absolute/path/to/ideogram4
+python - <<'PY'
+import ideogram4
+print(ideogram4.__file__)
+PY
+```
+
+Example ROCm launch:
+
+```bash
+export ROCR_VISIBLE_DEVICES=0,1
+export IDEOGRAM4_REPO=/absolute/path/to/ideogram4
+export IDEOGRAM4_DIFFUSION_DEVICE=cuda:0
+export IDEOGRAM4_TEXT_DEVICE=cuda:1
+python main.py --listen 0.0.0.0 --port 8189 --disable-pinned-memory
+```
+
+Use explicit indexed devices for split placement. Direct peer access is not
+required; the core pipeline warns and stages the once-per-prompt feature copy
+through CPU if a direct transfer fails.
+
 ## Quick Workflow
 
 1. Add `Ideogram 4.0 Magic Prompt`.
