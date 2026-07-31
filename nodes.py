@@ -29,7 +29,8 @@ WEIGHT_REPOS = {
 
 DEFAULT_MODEL_WEIGHTS = "4.0 NF4"
 DEFAULT_TORCH_DTYPE = torch.bfloat16
-DEFAULT_DEVICE = "cuda"
+DEFAULT_DEVICE = os.environ.get("IDEOGRAM4_DIFFUSION_DEVICE", "cuda")
+DEFAULT_TEXT_DEVICE = os.environ.get("IDEOGRAM4_TEXT_DEVICE", DEFAULT_DEVICE)
 
 CUSTOM_SAMPLER_PRESET = "custom"
 MAGIC_PROMPT_PROVIDER_IDEOGRAM = "ideogram"
@@ -524,6 +525,8 @@ class Ideogram4PipelineLoader:
       model_weights,
       resolved_weights_repo,
       os.environ.get(CORE_REPO_ENV_VAR, ""),
+      DEFAULT_DEVICE,
+      DEFAULT_TEXT_DEVICE,
     )
     if cache_key in self._CACHE:
       _send_progress_text(unique_id, _status_text("Status: Ready from cache", f"Weights: {model_weights}"))
@@ -542,10 +545,16 @@ class Ideogram4PipelineLoader:
       weights_repo=resolved_weights_repo,
     )
     pbar.update_absolute(2)
+    print(
+      "Ideogram 4.0 Pipeline Loader devices: "
+      f"diffusion_device={DEFAULT_DEVICE}, text_device={DEFAULT_TEXT_DEVICE}",
+      flush=True,
+    )
     try:
       pipeline = Ideogram4Pipeline.from_pretrained(
         config=config,
         device=DEFAULT_DEVICE,
+        text_device=DEFAULT_TEXT_DEVICE,
         dtype=DEFAULT_TORCH_DTYPE,
       )
     except Exception as exc:
